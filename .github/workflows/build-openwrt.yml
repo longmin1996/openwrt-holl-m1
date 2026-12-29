@@ -15,29 +15,35 @@ jobs:
 
       - name: Install Build Dependencies
         run: |
+          for f in /etc/apt/apt-mirrors.txt /etc/apt/sources.list; do
+            if [ -f "$f" ]; then
+              sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' "$f"
+            fi
+          done
           sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk \
-            gcc-multilib g++-multilib gettext git libncurses5-dev libssl-dev \
-            python3-distutils rsync unzip zlib1g-dev file wget
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential flex bison g++ gawk gettext git \
+            libncurses5-dev libssl-dev python3-distutils rsync unzip \
+            zlib1g-dev file wget swig time
 
       - name: Clone OpenWrt 22.03
         run: |
           git clone --depth 1 -b openwrt-22.03 https://git.openwrt.org/openwrt/openwrt.git openwrt
 
-      - name: Patch TL-WR703N v1 to 8MB Flash Layout
+      - name: Patch TL-WR703N to 8MB Flash Layout
         working-directory: openwrt
         run: |
           python3 - << 'EOF'
           import glob, re, sys
 
-          # 1. Doi bo cuc anh tu 4Mlzma sang 8Mlzma cho rieng tl-wr703n-v1
+          # 1. Doi bo cuc anh tu 4Mlzma sang 8Mlzma cho rieng tl-wr703n
           mk_path = "target/linux/ath79/image/tiny-tp-link.mk"
           with open(mk_path, "r") as f:
               mk = f.read()
-          pattern = r"(define Device/tplink_tl-wr703n-v1[\s\S]*?)\$\(Device/tplink-4mlzma\)"
+          pattern = r"(define Device/tplink_tl-wr703n\b[\s\S]*?)\$\(Device/tplink-4mlzma\)"
           new_mk, count = re.subn(pattern, r"\1$(Device/tplink-8mlzma)", mk, count=1)
           if count != 1:
-              sys.exit("Loi: Khong tim thay tplink-4mlzma trong Device/tplink_tl-wr703n-v1")
+              sys.exit("Loi: Khong tim thay tplink-4mlzma trong Device/tplink_tl-wr703n")
           with open(mk_path, "w") as f:
               f.write(new_mk)
 
@@ -71,7 +77,7 @@ jobs:
           cat << 'EOF' > .config
           CONFIG_TARGET_ath79=y
           CONFIG_TARGET_ath79_tiny=y
-          CONFIG_TARGET_ath79_tiny_DEVICE_tplink_tl-wr703n-v1=y
+          CONFIG_TARGET_ath79_tiny_DEVICE_tplink_tl-wr703n=y
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_kmod-usb2=y
           CONFIG_PACKAGE_kmod-usb-storage=y
@@ -80,6 +86,7 @@ jobs:
           CONFIG_PACKAGE_block-mount=y
           EOF
           make defconfig
+          grep -q "CONFIG_TARGET_ath79_tiny_DEVICE_tplink_tl-wr703n=y" .config
 
       - name: Download Packages
         working-directory: openwrt
@@ -93,5 +100,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openwrt-22.03-holl-m1-8mb
-          path: openwrt/bin/targets/ath79/tiny/*tl-wr703n-v1*sysupgrade.bin
+          path: |
+            openwrt/bin/targets/ath79/tiny/*tl-wr703n*.bin
+            openwrt/bin/targets/ath79/tiny/sha256sums
           if-no-files-found: error
